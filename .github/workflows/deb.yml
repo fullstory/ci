@@ -1,8 +1,8 @@
 name: deb
 
-# Build a Debian source with sbuild in a clean sid chroot for amd64 and
-# arm64, attest every file and upload them as the artifacts deb-amd64 and
-# deb-arm64. Callers grant contents: read, id-token: write, attestations:
+# Build a Debian source with sbuild in a clean sid chroot for amd64, arm64
+# and i386, attest every file and upload them as the artifacts deb-amd64,
+# deb-arm64 and deb-i386. Callers grant contents: read, id-token: write, attestations:
 # write and artifact-metadata: write; their release job needs contents: write.
 
 on:
@@ -40,6 +40,10 @@ on:
         description: regexes, one per line, of paths piuparts should not report as left behind (its --ignore-regex)
         type: string
         default: ''
+      i386:
+        description: build the i386 binaries too; false opts out
+        type: boolean
+        default: true
 
 permissions: {}
 
@@ -70,6 +74,14 @@ jobs:
               out/*.changes
               out/*.buildinfo
               out/*.deb
+          # i386 binaries only, on an amd64 runner, which runs them natively
+          - arch: i386
+            runner: ubuntu-26.04
+            sbuild: --no-arch-all --arch-any --arch=i386
+            files: |
+              out/*.changes
+              out/*.buildinfo
+              out/*.deb
     runs-on: ${{ matrix.runner }}
     container:
       image: debian:sid
@@ -80,7 +92,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git dpkg-dev passwd \
-            sbuild mmdebstrap uidmap iproute2 zstd piuparts autopkgtest
+            sbuild mmdebstrap arch-test uidmap iproute2 zstd piuparts autopkgtest
 
       - uses: actions/checkout@v7
         with:
@@ -132,12 +144,21 @@ jobs:
 
       - name: Check for arch-dependent packages
         id: arch
-        if: matrix.arch == 'arm64'
+        if: matrix.arch != 'amd64'
+        env:
+          ARCH: ${{ matrix.arch }}
+          OPTED_OUT: ${{ matrix.arch == 'i386' && !inputs.i386 }}
         run: |
-          if [ "$(sed -n 's/^Architecture: *//p' *.dsc)" = all ]; then
+          if [ "$OPTED_OUT" = true ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::no arch-dependent package for ${{ matrix.arch }}; arch:all comes from the amd64 build"
+            echo "::notice::i386 opted out"
+            exit 0
           fi
+          for a in $(sed -n 's/^Architecture: *//p' *.dsc); do
+            [ "$a" != all ] && dpkg-architecture -a"$ARCH" -i"$a" 2> /dev/null && exit 0
+          done
+          echo "skip=true" >> "$GITHUB_OUTPUT"
+          echo "::notice::no arch-dependent package for $ARCH; arch:all comes from the amd64 build"
 
       - name: Set up sbuild
         if: steps.arch.outputs.skip != 'true'
@@ -189,7 +210,7 @@ jobs:
           fi
           chown builder: /home/builder/.config/sbuild/config.pl
           runuser -u builder -- mmdebstrap --variant=buildd --skip=output/mknod --include=ca-certificates \
-            unstable "/home/builder/.cache/sbuild/unstable-$ARCH.tar.zst" http://deb.debian.org/debian
+            --architectures="$ARCH" unstable "/home/builder/.cache/sbuild/unstable-$ARCH.tar.zst" http://deb.debian.org/debian
 
       - name: Build
         id: build

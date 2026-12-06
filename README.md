@@ -8,10 +8,11 @@ container makes the source package, then sbuild builds it as a normal
 user in a fresh unshare chroot without network, so nothing the workflow
 installs can stand in for a missing Build-Depends. Source and arch:all
 plus amd64 come from an amd64 runner, arm64 binaries from an arm64
-runner when the source has any. A `debian/*` tag is checked against the
+runner and i386 binaries from another amd64 runner, each when the
+source has any for that architecture. A `debian/*` tag is checked against the
 changelog (DEP-14); lintian, piuparts and autopkgtest report as warnings
-only; every file is attested and uploaded as the artifacts `deb-amd64`
-and `deb-arm64`. Callers pin `@v1`:
+only; every file is attested and uploaded as the artifacts `deb-amd64`,
+`deb-arm64` and `deb-i386`. Callers pin `@v1`:
 
     jobs:
       build:
@@ -33,8 +34,9 @@ unpacks its orig there, and what it installs never reaches the build),
 costly to test), `dev-repo` (off by default; lets piuparts install
 from kel-mo/apt as well, for sources whose binaries depend on other
 aptosid packages, and so also tests the upgrade from the published
-version) and `piuparts-ignore` (regexes, one per line, of paths piuparts
-should not report as left behind; for known false positives only). With
+version), `piuparts-ignore` (regexes, one per line, of paths piuparts
+should not report as left behind; for known false positives only) and
+`i386` (on by default; off skips the i386 build). With
 `dev-repo`, the job fetches kel-mo/apt's key and stops unless its
 fingerprint matches.
 
